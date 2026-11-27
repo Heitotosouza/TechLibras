@@ -2,7 +2,15 @@
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import CameraIA from "../components/CameraIA";
 import { motion, AnimatePresence } from "framer-motion";
-import { Shuffle, List, ArrowLeft, BrainCircuit, Activity } from "lucide-react";
+import {
+  Shuffle,
+  List,
+  ArrowLeft,
+  BrainCircuit,
+  Activity,
+  CheckCircle2,
+  Trophy,
+} from "lucide-react";
 import { useRouter } from "next/navigation";
 
 export default function TreinoPage() {
@@ -17,6 +25,11 @@ export default function TreinoPage() {
   const [confianca, setConfianca] = useState(0);
   const [showDebug, setShowDebug] = useState(false);
   const [debugData, setDebugData] = useState<any>(null);
+
+  // Estados dedicados para destacar o acerto e acompanhar a sessão
+  const [acertouAgora, setAcertouAgora] = useState(false);
+  const [ultimoAcertoSinal, setUltimoAcertoSinal] = useState<string>("");
+  const [acertosSessao, setAcertosSessao] = useState(0);
 
   const trainingBuffer = useRef<any[]>([]);
   const isTransitioning = useRef(false);
@@ -65,6 +78,7 @@ export default function TreinoPage() {
       setSinalAlvo(sorteado);
       setSinalDetectado("---");
       setConfianca(0);
+      setAcertouAgora(false);
       trainingBuffer.current = [];
       isTransitioning.current = false;
       setStatus("Sinal sorteado! Pode começar.");
@@ -110,28 +124,32 @@ export default function TreinoPage() {
         if (acertou) {
           isTransitioning.current = true;
           trainingBuffer.current = [];
-          setStatus("✅ EXCELENTE!");
+          setAcertouAgora(true);
+          setUltimoAcertoSinal(alvo.toUpperCase());
+          setAcertosSessao((prev) => prev + 1);
+          setStatus(`✅ SINAL "${alvo.toUpperCase()}" ACERTADO!`);
 
-          if (modoTreino === "sorteado") {
-            if (timeoutRef.current) clearTimeout(timeoutRef.current);
-            timeoutRef.current = setTimeout(() => {
+          if (timeoutRef.current) clearTimeout(timeoutRef.current);
+          timeoutRef.current = setTimeout(() => {
+            setAcertouAgora(false);
+            if (modoTreino === "sorteado") {
               sortearSinal(alvo);
-            }, 2000);
-          } else {
-            if (timeoutRef.current) clearTimeout(timeoutRef.current);
-            timeoutRef.current = setTimeout(() => {
+            } else {
               isTransitioning.current = false;
-              setStatus("Mandou bem! Repita o sinal.");
-            }, 1500);
-          }
-        } else if (previsto && previsto !== alvo && confiancaObtida >= 0.5) {
-          setStatus(`IA leu "${previsto}" (alvo: ${alvo})`);
+              setStatus("Mandou bem! Faça o sinal novamente.");
+            }
+          }, 2200);
         } else {
-          setStatus(
-            confiancaObtida >= 0.5
-              ? "Quase lá..."
-              : "Aguardando movimento...",
-          );
+          setAcertouAgora(false);
+          if (previsto && previsto !== alvo && confiancaObtida >= 0.5) {
+            setStatus(`IA leu "${previsto}" (alvo: ${alvo})`);
+          } else {
+            setStatus(
+              confiancaObtida >= 0.5
+                ? "Quase lá..."
+                : "Aguardando movimento...",
+            );
+          }
         }
       } catch (e) {
         console.error("Erro no treino:", e);
@@ -142,6 +160,7 @@ export default function TreinoPage() {
   const voltarParaMenu = () => {
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
     isTransitioning.current = false;
+    setAcertouAgora(false);
     trainingBuffer.current = [];
     setModoTreino("menu");
   };
@@ -152,13 +171,24 @@ export default function TreinoPage() {
         {/* HEADER */}
         <div className="flex justify-between items-center mb-8">
           <button
-            onClick={() => (modoTreino === "menu" ? router.push("/") : voltarParaMenu())}
+            onClick={() =>
+              modoTreino === "menu" ? router.push("/") : voltarParaMenu()
+            }
             className="flex items-center gap-2 text-slate-500 hover:text-emerald-400 transition-all uppercase text-[10px] font-black tracking-[0.2em]"
           >
             <ArrowLeft size={16} /> Voltar
           </button>
 
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
+            {modoTreino !== "menu" && (
+              <div className="flex items-center gap-2 px-3 py-1 rounded-md border border-emerald-500/30 bg-emerald-500/10 text-emerald-400">
+                <Trophy size={14} />
+                <span className="text-[10px] font-black uppercase tracking-wider">
+                  Acertos: {acertosSessao}
+                </span>
+              </div>
+            )}
+
             <button
               type="button"
               onClick={() => setShowDebug((prev) => !prev)}
@@ -186,6 +216,7 @@ export default function TreinoPage() {
             >
               <button
                 onClick={() => {
+                  setAcertosSessao(0);
                   setModoTreino("sorteado");
                   sortearSinal();
                 }}
@@ -205,7 +236,9 @@ export default function TreinoPage() {
 
               <button
                 onClick={() => {
+                  setAcertosSessao(0);
                   setSinalAlvo("");
+                  setAcertouAgora(false);
                   setStatus("Selecione um sinal para começar.");
                   setModoTreino("escolhido");
                 }}
@@ -227,7 +260,13 @@ export default function TreinoPage() {
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 h-[70vh]">
               {/* Esquerda: Objetivo + Diagnóstico */}
               <div className="lg:col-span-4 flex flex-col gap-4">
-                <div className="bg-slate-900/60 p-8 rounded-[2.5rem] border border-white/5 relative overflow-hidden">
+                <div
+                  className={`p-8 rounded-[2.5rem] border relative overflow-hidden transition-all duration-300 ${
+                    acertouAgora
+                      ? "bg-emerald-950/50 border-emerald-400 shadow-[0_0_35px_rgba(16,185,129,0.25)]"
+                      : "bg-slate-900/60 border-white/5"
+                  }`}
+                >
                   <div className="absolute top-0 right-0 p-4 opacity-10">
                     <BrainCircuit size={80} />
                   </div>
@@ -241,6 +280,7 @@ export default function TreinoPage() {
                       onChange={(e) => {
                         setSinalAlvo(e.target.value);
                         setSinalDetectado("---");
+                        setAcertouAgora(false);
                         trainingBuffer.current = [];
                         isTransitioning.current = false;
                         setStatus(
@@ -325,24 +365,62 @@ export default function TreinoPage() {
               </div>
 
               {/* Direita: Câmera */}
-              <div className="lg:col-span-8 bg-black rounded-[3rem] border border-white/10 relative overflow-hidden group shadow-[0_0_50px_rgba(0,0,0,0.5)]">
+              <div
+                className={`lg:col-span-8 bg-black rounded-[3rem] border relative overflow-hidden group transition-all duration-300 ${
+                  acertouAgora
+                    ? "border-emerald-400 shadow-[0_0_60px_rgba(16,185,129,0.35)]"
+                    : "border-white/10 shadow-[0_0_50px_rgba(0,0,0,0.5)]"
+                }`}
+              >
                 <CameraIA modo="ESTUDO" onLandmarksUpdate={validarSinal} />
 
-                <div className="absolute bottom-8 left-8 right-8 flex justify-between items-end">
-                  <div className="bg-black/80 backdrop-blur-md px-6 py-4 rounded-2xl border border-white/10">
-                    <p className="text-[10px] font-black text-slate-500 uppercase mb-1">
+                {/* Banner de Acerto em Destaque */}
+                <AnimatePresence>
+                  {acertouAgora && (
+                    <motion.div
+                      initial={{ opacity: 0, y: -20, scale: 0.95 }}
+                      animate={{ opacity: 1, y: 0, scale: 1 }}
+                      exit={{ opacity: 0, y: -15, scale: 0.95 }}
+                      className="absolute top-6 left-1/2 -translate-x-1/2 z-20 flex items-center gap-3 px-6 py-3 rounded-full bg-emerald-500 text-slate-950 font-black uppercase tracking-wider text-xs shadow-[0_0_30px_rgba(16,185,129,0.7)]"
+                    >
+                      <CheckCircle2 size={18} />
+                      <span>
+                        Sinal {ultimoAcertoSinal} Validado!{" "}
+                        {modoTreino === "sorteado"
+                          ? "Sorteando próximo..."
+                          : "Mandou bem!"}
+                      </span>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                <div className="absolute bottom-8 left-8 right-8 flex justify-between items-end z-10">
+                  <div
+                    className={`backdrop-blur-md px-6 py-4 rounded-2xl border transition-all duration-300 ${
+                      acertouAgora
+                        ? "bg-emerald-950/90 border-emerald-400"
+                        : "bg-black/80 border-white/10"
+                    }`}
+                  >
+                    <p className="text-[10px] font-black text-slate-400 uppercase mb-1">
                       Status do Processamento
                     </p>
                     <h3
                       className={`text-xl font-black italic uppercase ${
-                        status.includes("✅") ? "text-emerald-400" : "text-white"
+                        acertouAgora ? "text-emerald-300" : "text-white"
                       }`}
                     >
                       {status}
                     </h3>
                   </div>
                   <div className="text-right">
-                    <p className="text-6xl font-black italic text-emerald-500/30">
+                    <p
+                      className={`text-6xl font-black italic transition-colors ${
+                        acertouAgora
+                          ? "text-emerald-400"
+                          : "text-emerald-500/30"
+                      }`}
+                    >
                       {(confianca * 100).toFixed(0)}%
                     </p>
                   </div>
