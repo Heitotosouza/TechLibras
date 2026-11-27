@@ -1,11 +1,14 @@
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
-from typing import List, Optional
+from typing import Optional
 from datetime import datetime
 from bson import ObjectId
+from passlib.context import CryptContext
 from .database import db_users, db_sinais
 
 router = APIRouter(tags=["Administração e BI"])
+pwd_context = CryptContext(schemes=["pbkdf2_sha256", "bcrypt"], deprecated="auto")
+
 
 # --- MODELOS DE ENTRADA (PYDANTIC) ---
 
@@ -13,7 +16,7 @@ router = APIRouter(tags=["Administração e BI"])
 class UserCreate(BaseModel):
     username: str
     password: str
-    role: Optional[str] = "user"
+    role: Optional[str] = "ESTUDANTE"
 
 
 # --- AUXILIARES ---
@@ -71,8 +74,8 @@ async def cadastrar_novo_usuario(user_data: UserCreate):
 
     novo_user = {
         "username": user_data.username,
-        "password": user_data.password,  # Nota: Ideal aplicar hash aqui no futuro
-        "role": user_data.role,
+        "password": pwd_context.hash(user_data.password),
+        "role": user_data.role or "ESTUDANTE",
         "empenho": 0,
         "data_cadastro": datetime.utcnow(),
     }
@@ -104,6 +107,16 @@ async def comparar_usuarios(u1: str, u2: str = ""):
 
 
 # --- ROTAS DE EXCLUSÃO ---
+
+
+@router.delete("/usuarios/{usuario_id}")
+async def deletar_usuario(usuario_id: str):
+    if not ObjectId.is_valid(usuario_id):
+        raise HTTPException(status_code=400, detail="ID de usuário inválido.")
+    resultado = await db_users.usuarios.delete_one({"_id": ObjectId(usuario_id)})
+    if resultado.deleted_count == 0:
+        raise HTTPException(status_code=404, detail="Usuário não encontrado.")
+    return {"status": "deleted", "id": usuario_id}
 
 
 @router.delete("/sinal/{id}")
