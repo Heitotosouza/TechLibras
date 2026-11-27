@@ -33,8 +33,19 @@ export default function TreinoPage() {
   const trainingBuffer = useRef<any[]>([]);
   const isTransitioning = useRef(false);
   const timeoutRef = useRef<NodeJS.Timeout | null>(null);
+  const sinalAlvoRef = useRef("");
+  const modoTreinoRef = useRef<"menu" | "sorteado" | "escolhido">("menu");
+  const requestSeqRef = useRef(0);
 
   const baseUrl = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+
+  useEffect(() => {
+    sinalAlvoRef.current = sinalAlvo;
+  }, [sinalAlvo]);
+
+  useEffect(() => {
+    modoTreinoRef.current = modoTreino;
+  }, [modoTreino]);
 
   useEffect(() => {
     const fetchSinais = async () => {
@@ -68,12 +79,14 @@ export default function TreinoPage() {
   const sortearSinal = useCallback(
     (sinalAtual?: string) => {
       if (listaSinais.length === 0) return;
+      requestSeqRef.current += 1;
       const basePool = sinalAtual
         ? listaSinais.filter((s) => s !== sinalAtual)
         : listaSinais;
       const pool = basePool.length > 0 ? basePool : listaSinais;
       const sorteado = pool[Math.floor(Math.random() * pool.length)];
 
+      sinalAlvoRef.current = sorteado;
       setSinalAlvo(sorteado);
       setSinalDetectado("---");
       setConfianca(0);
@@ -87,7 +100,12 @@ export default function TreinoPage() {
 
   const validarSinal = async (landmarks: any) => {
     if (isTransitioning.current) return;
-    if (modoTreino === "escolhido" && !sinalAlvo) {
+
+    const modoAtual = modoTreinoRef.current;
+    const alvoAtual = String(sinalAlvoRef.current || "").trim();
+
+    if (modoAtual === "menu") return;
+    if (modoAtual === "escolhido" && !alvoAtual) {
       setStatus("Selecione um sinal para treinar.");
       return;
     }
@@ -97,6 +115,7 @@ export default function TreinoPage() {
     if (trainingBuffer.current.length >= 20) {
       const sequenciaAtual = trainingBuffer.current.slice(-20);
       trainingBuffer.current.splice(0, 10);
+      const reqId = ++requestSeqRef.current;
 
       try {
         const res = await fetch(`${baseUrl}/prever`, {
@@ -106,51 +125,68 @@ export default function TreinoPage() {
         });
 
         const data = await res.json();
+
+        // Ignora respostas atrasadas se o sinal alvo ou o modo mudou no meio tempo
+        if (
+          reqId !== requestSeqRef.current ||
+          isTransitioning.current ||
+          modoTreinoRef.current !== modoAtual
+        ) {
+          return;
+        }
+
+        const alvoAtivo = String(sinalAlvoRef.current || "").trim();
+        if (!alvoAtivo) return;
+
         setDebugData(data.debug || null);
 
         const confiancaObtida = Number(data.confianca) || 0;
         const previsto = String(data.sinal || "").trim();
-        const alvo = String(sinalAlvo || "").trim();
 
         setConfianca(confiancaObtida);
         setSinalDetectado(previsto || "---");
 
         const acertou =
-          alvo.length > 0 &&
-          previsto.toUpperCase() === alvo.toUpperCase() &&
+          previsto.toUpperCase() === alvoAtivo.toUpperCase() &&
           confiancaObtida >= 0.8;
 
         if (acertou) {
+          requestSeqRef.current += 1;
           isTransitioning.current = true;
           trainingBuffer.current = [];
           setAcertouAgora(true);
-          setUltimoAcertoSinal(alvo.toUpperCase());
+          setUltimoAcertoSinal(alvoAtivo.toUpperCase());
           setAcertosSessao((prev) => prev + 1);
-          setStatus(`✅ SINAL "${alvo.toUpperCase()}" VALIDADO!`);
+          setStatus(`✅ SINAL "${alvoAtivo.toUpperCase()}" VALIDADO!`);
 
           if (timeoutRef.current) clearTimeout(timeoutRef.current);
           timeoutRef.current = setTimeout(() => {
             setAcertouAgora(false);
-            if (modoTreino === "sorteado") {
-              sortearSinal(alvo);
+            if (modoTreinoRef.current === "sorteado") {
+              sortearSinal(alvoAtivo);
             } else {
               isTransitioning.current = false;
-              setStatus(`Mandou bem! Repita o sinal "${alvo.toUpperCase()}".`);
+              setStatus(
+                `Mandou bem! Repita o sinal "${alvoAtivo.toUpperCase()}".`,
+              );
             }
           }, 2200);
         } else {
           setAcertouAgora(false);
           if (
             previsto &&
-            previsto.toUpperCase() !== alvo.toUpperCase() &&
+            previsto !== "Analisando..." &&
+            previsto.toUpperCase() !== alvoAtivo.toUpperCase() &&
             confiancaObtida >= 0.5
           ) {
-            setStatus(`Ajuste para "${alvo.toUpperCase()}" (lendo "${previsto.toUpperCase()}")`);
+            setStatus(
+              `Ajuste para "${alvoAtivo.toUpperCase()}" (lendo "${previsto.toUpperCase()}")`,
+            );
           } else {
             setStatus(
               confiancaObtida >= 0.5
-                ? `Quase lá no "${alvo.toUpperCase()}"...`
-                : `Executando "${alvo.toUpperCase()}"...`,
+                ? `Quase lá no "${alvoAtivo.toUpperCase()}"...`
+                : `Executando "${alvoAtivo.toUpperCase()}"...`,
             );
           }
         }
@@ -162,7 +198,10 @@ export default function TreinoPage() {
 
   const voltarParaMenu = () => {
     if (timeoutRef.current) clearTimeout(timeoutRef.current);
+    requestSeqRef.current += 1;
     isTransitioning.current = false;
+    sinalAlvoRef.current = "";
+    setSinalAlvo("");
     setAcertouAgora(false);
     trainingBuffer.current = [];
     setModoTreino("menu");
@@ -220,6 +259,7 @@ export default function TreinoPage() {
               <button
                 onClick={() => {
                   setAcertosSessao(0);
+                  modoTreinoRef.current = "sorteado";
                   setModoTreino("sorteado");
                   sortearSinal();
                 }}
@@ -239,10 +279,13 @@ export default function TreinoPage() {
 
               <button
                 onClick={() => {
+                  requestSeqRef.current += 1;
                   setAcertosSessao(0);
+                  sinalAlvoRef.current = "";
                   setSinalAlvo("");
                   setAcertouAgora(false);
                   setStatus("Selecione um sinal para começar.");
+                  modoTreinoRef.current = "escolhido";
                   setModoTreino("escolhido");
                 }}
                 className="p-10 rounded-[3rem] bg-slate-900/40 border border-white/5 hover:border-blue-500/50 transition-all text-left group"
@@ -288,14 +331,17 @@ export default function TreinoPage() {
                     <select
                       value={sinalAlvo}
                       onChange={(e) => {
-                        setSinalAlvo(e.target.value);
+                        const novoAlvo = e.target.value;
+                        requestSeqRef.current += 1;
+                        sinalAlvoRef.current = novoAlvo;
+                        setSinalAlvo(novoAlvo);
                         setSinalDetectado("---");
                         setAcertouAgora(false);
                         trainingBuffer.current = [];
                         isTransitioning.current = false;
                         setStatus(
-                          e.target.value
-                            ? `Faça o sinal "${e.target.value}"`
+                          novoAlvo
+                            ? `Faça o sinal "${novoAlvo}"`
                             : "Selecione um sinal...",
                         );
                       }}
