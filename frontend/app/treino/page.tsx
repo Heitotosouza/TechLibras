@@ -26,7 +26,6 @@ export default function TreinoPage() {
   const [showDebug, setShowDebug] = useState(false);
   const [debugData, setDebugData] = useState<any>(null);
 
-  // Estados dedicados para destacar o acerto e acompanhar a sessão
   const [acertouAgora, setAcertouAgora] = useState(false);
   const [ultimoAcertoSinal, setUltimoAcertoSinal] = useState<string>("");
   const [acertosSessao, setAcertosSessao] = useState(0);
@@ -81,7 +80,7 @@ export default function TreinoPage() {
       setAcertouAgora(false);
       trainingBuffer.current = [];
       isTransitioning.current = false;
-      setStatus("Sinal sorteado! Pode começar.");
+      setStatus(`Faça o sinal "${sorteado}"`);
     },
     [listaSinais],
   );
@@ -127,7 +126,7 @@ export default function TreinoPage() {
           setAcertouAgora(true);
           setUltimoAcertoSinal(alvo.toUpperCase());
           setAcertosSessao((prev) => prev + 1);
-          setStatus(`✅ SINAL "${alvo.toUpperCase()}" ACERTADO!`);
+          setStatus(`✅ SINAL "${alvo.toUpperCase()}" VALIDADO!`);
 
           if (timeoutRef.current) clearTimeout(timeoutRef.current);
           timeoutRef.current = setTimeout(() => {
@@ -136,18 +135,22 @@ export default function TreinoPage() {
               sortearSinal(alvo);
             } else {
               isTransitioning.current = false;
-              setStatus("Mandou bem! Faça o sinal novamente.");
+              setStatus(`Mandou bem! Repita o sinal "${alvo.toUpperCase()}".`);
             }
           }, 2200);
         } else {
           setAcertouAgora(false);
-          if (previsto && previsto !== alvo && confiancaObtida >= 0.5) {
-            setStatus(`IA leu "${previsto}" (alvo: ${alvo})`);
+          if (
+            previsto &&
+            previsto.toUpperCase() !== alvo.toUpperCase() &&
+            confiancaObtida >= 0.5
+          ) {
+            setStatus(`Ajuste para "${alvo.toUpperCase()}" (lendo "${previsto.toUpperCase()}")`);
           } else {
             setStatus(
               confiancaObtida >= 0.5
-                ? "Quase lá..."
-                : "Aguardando movimento...",
+                ? `Quase lá no "${alvo.toUpperCase()}"...`
+                : `Executando "${alvo.toUpperCase()}"...`,
             );
           }
         }
@@ -270,9 +273,16 @@ export default function TreinoPage() {
                   <div className="absolute top-0 right-0 p-4 opacity-10">
                     <BrainCircuit size={80} />
                   </div>
-                  <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest mb-2">
-                    Treinando sinal:
-                  </p>
+                  <div className="flex items-center justify-between mb-2">
+                    <p className="text-[10px] font-black text-emerald-500 uppercase tracking-widest">
+                      Treinando sinal (Alvo):
+                    </p>
+                    {acertouAgora && (
+                      <span className="text-[9px] font-black uppercase px-2 py-0.5 rounded bg-emerald-500 text-slate-950">
+                        Validado
+                      </span>
+                    )}
+                  </div>
 
                   {modoTreino === "escolhido" ? (
                     <select
@@ -285,7 +295,7 @@ export default function TreinoPage() {
                         isTransitioning.current = false;
                         setStatus(
                           e.target.value
-                            ? "Sinal selecionado! Pode começar."
+                            ? `Faça o sinal "${e.target.value}"`
                             : "Selecione um sinal...",
                         );
                       }}
@@ -394,7 +404,7 @@ export default function TreinoPage() {
                   )}
                 </AnimatePresence>
 
-                <div className="absolute bottom-8 left-8 right-8 flex justify-between items-end z-10">
+                <div className="absolute bottom-8 left-8 right-8 flex justify-between items-end z-10 gap-4">
                   <div
                     className={`backdrop-blur-md px-6 py-4 rounded-2xl border transition-all duration-300 ${
                       acertouAgora
@@ -402,9 +412,15 @@ export default function TreinoPage() {
                         : "bg-black/80 border-white/10"
                     }`}
                   >
-                    <p className="text-[10px] font-black text-slate-400 uppercase mb-1">
-                      Status do Processamento
-                    </p>
+                    <div className="flex items-center gap-3 mb-1">
+                      <p className="text-[10px] font-black text-slate-400 uppercase">
+                        Status do Treino
+                      </p>
+                      <span className="text-[10px] font-mono text-cyan-400/90 uppercase">
+                        • IA lendo:{" "}
+                        <strong className="text-white">{sinalDetectado}</strong>
+                      </span>
+                    </div>
                     <h3
                       className={`text-xl font-black italic uppercase ${
                         acertouAgora ? "text-emerald-300" : "text-white"
@@ -413,7 +429,10 @@ export default function TreinoPage() {
                       {status}
                     </h3>
                   </div>
-                  <div className="text-right">
+                  <div className="text-right shrink-0">
+                    <p className="text-[10px] font-black text-slate-500 uppercase tracking-widest mb-0.5">
+                      Certeza da IA
+                    </p>
                     <p
                       className={`text-6xl font-black italic transition-colors ${
                         acertouAgora
